@@ -4,7 +4,10 @@ import { FileText, Award, CheckCircle2, PlayCircle, Calendar, Layers } from 'luc
 import { Resource } from '../../types';
 import { SUBJECTS } from '../../data/mockData';
 
-export const ResourceCard: React.FC<{ resource: Resource }> = ({ resource }) => {
+export const ResourceCard: React.FC<{ resource: Resource; subjectName?: string }> = ({
+  resource,
+  subjectName,
+}) => {
   const navigate = useNavigate();
   const subject = SUBJECTS.find(s => s.id === resource.subjectId);
 
@@ -52,7 +55,7 @@ export const ResourceCard: React.FC<{ resource: Resource }> = ({ resource }) => 
       <div className="pt-2 sm:pt-3 border-t border-neutral-100 dark:border-neutral-700/50 text-[10px] sm:text-[11px] text-neutral-500 dark:text-neutral-400 flex items-center justify-between mt-auto">
         <div className="flex items-center gap-1 truncate max-w-[65%] min-w-0">
           <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 flex-shrink-0 text-[#E6A02D]" />
-          <span className="truncate">{subject?.name || resource.subjectId}</span>
+          <span className="truncate">{subjectName || subject?.name || resource.subjectId}</span>
         </div>
         <div className="flex items-center gap-1 flex-shrink-0 whitespace-nowrap">
           <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 flex-shrink-0" />

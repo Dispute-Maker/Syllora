@@ -1,72 +1,66 @@
-import express from 'express';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
+import { createApp } from './server/app';
+import { config } from './server/config/env';
+import { connectToDatabase, disconnectFromDatabase } from './server/database';
+import { createApiRouter } from './server/routes';
+import { createAdminResourceService } from './server/services/adminResources';
+import { createB2Storage } from './server/services/b2Storage';
+import { createResourceFileService } from './server/services/resourceFiles';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+const storage = createB2Storage(config.b2);
+const adminResourceService = createAdminResourceService(storage);
+const apiRouter = createApiRouter(
+  undefined,
+  undefined,
+  undefined,
+  undefined,
+  adminResourceService,
+  createResourceFileService(storage),
+);
+const app = createApp({ apiRouter });
 
-const app = express();
-const PORT = Number(process.env.PORT) || 3000;
-
-app.use(express.json());
-
-// Serve static assets from Vite build output if directory exists
-const distPath = path.join(__dirname, 'dist');
-if (fs.existsSync(distPath)) {
-  app.use('/Syllora', express.static(distPath));
-  app.use(express.static(distPath));
-}
-
-// Serve public assets if available
-const publicPath = path.join(__dirname, 'public');
-if (fs.existsSync(publicPath)) {
-  app.use('/Syllora', express.static(publicPath));
-  app.use(express.static(publicPath));
-}
-
-// Health check endpoint for Cloud Run container lifecycle (handles GET, HEAD)
-app.all(['/healthz', '/api/health', '/_ah/health'], (_req, res) => {
-  res.status(200).json({ status: 'ok', uptime: process.uptime(), timestamp: new Date().toISOString() });
-});
-
-// SPA fallback: Route all other requests to dist/index.html with error safety
-app.get('*', (_req, res) => {
-  const distIndex = path.join(distPath, 'index.html');
-  if (fs.existsSync(distIndex)) {
-    return res.sendFile(distIndex);
+const startServer = async () => {
+  try {
+    await connectToDatabase();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : 'MongoDB connection failed for an unknown reason.');
+    storage.close();
+    process.exitCode = 1;
+    return;
   }
-  const rootIndex = path.join(__dirname, 'index.html');
-  if (fs.existsSync(rootIndex)) {
-    return res.sendFile(rootIndex);
-  }
-  return res.status(200).send(`<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Syllora - Academic Resources</title>
-  </head>
-  <body>
-    <div id="root">Syllora is loading...</div>
-  </body>
-</html>`);
-});
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Syllora production server running on http://0.0.0.0:${PORT}`);
-});
-
-// Graceful shutdown for Cloud Run container revision updates
-const shutdown = (signal: string) => {
-  console.log(`Received ${signal}. Gracefully shutting down...`);
-  server.close(() => {
-    console.log('HTTP server closed.');
-    process.exit(0);
+  const stopCleanupWorker = adminResourceService.startCleanupWorker();
+  const server = app.listen(config.port, '0.0.0.0', () => {
+    console.log(`Syllora server running on http://0.0.0.0:${config.port}`);
   });
+
+  // Graceful shutdown for Render container instance updates
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}. Gracefully shutting down...`);
+    void (async () => {
+      await stopCleanupWorker();
+      await new Promise<void>((resolve, reject) => {
+        server.close(error => (error ? reject(error) : resolve()));
+      });
+      console.log('HTTP server closed.');
+      storage.close();
+      await disconnectFromDatabase();
+      process.exit(0);
+    })().catch(error => {
+      console.error(
+        'Graceful shutdown failed:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+      process.exit(1);
+    });
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 };
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+void startServer();
 
 export default app;

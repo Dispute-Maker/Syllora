@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { GraduationCap, LogIn, UserCheck, AlertCircle } from 'lucide-react';
+import { GraduationCap, LogIn, AlertCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export const LoginPage: React.FC = () => {
@@ -8,29 +8,38 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { login, redirectAfterLogin, setRedirectAfterLogin } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
-  const redirectParam = searchParams.get('redirect') || redirectAfterLogin || '/';
+  const requestedRedirect = searchParams.get('redirect') || redirectAfterLogin;
+  const redirectParam =
+    requestedRedirect?.startsWith('/') &&
+    !requestedRedirect.startsWith('//') &&
+    !requestedRedirect.includes('\\')
+      ? requestedRedirect
+      : '/profile';
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
       setError('Please provide both student email and password.');
       return;
     }
 
-    login(email, password);
-    setRedirectAfterLogin(null);
-    navigate(redirectParam);
-  };
-
-  const handleDemoFill = () => {
-    setEmail('aman.mca24@syllora.edu');
-    setPassword('syllora2025');
     setError('');
+    setIsSubmitting(true);
+    try {
+      await login(email, password, rememberMe);
+      setRedirectAfterLogin(null);
+      navigate(redirectParam, { state: { authNotice: 'Signed in successfully.' } });
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to sign in. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -48,7 +57,7 @@ export const LoginPage: React.FC = () => {
           </p>
         </div>
 
-        {redirectParam !== '/' && (
+        {requestedRedirect && (
           <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 flex-shrink-0" />
             <span>Sign in required to view or download protected syllabus materials.</span>
@@ -56,7 +65,7 @@ export const LoginPage: React.FC = () => {
         )}
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium">
+          <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium">
             {error}
           </div>
         )}
@@ -68,6 +77,8 @@ export const LoginPage: React.FC = () => {
             </label>
             <input
               type="email"
+              required
+              autoComplete="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
               placeholder="e.g. aman.mca24@syllora.edu"
@@ -81,6 +92,8 @@ export const LoginPage: React.FC = () => {
             </label>
             <input
               type="password"
+              required
+              autoComplete="current-password"
               value={password}
               onChange={e => setPassword(e.target.value)}
               placeholder="••••••••"
@@ -103,24 +116,13 @@ export const LoginPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] text-white font-semibold text-xs transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            disabled={isSubmitting}
+            className="w-full py-3 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] disabled:opacity-70 text-white font-semibold text-xs transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
           >
             <LogIn className="w-4 h-4" />
-            <span>Sign In to Account</span>
+            <span>{isSubmitting ? 'Signing in…' : 'Sign In to Account'}</span>
           </button>
         </form>
-
-        {/* 1-Click Demo Shortcut */}
-        <div className="pt-2">
-          <button
-            type="button"
-            onClick={handleDemoFill}
-            className="w-full py-2.5 px-3 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 text-[#E6A02D] text-xs font-semibold hover:bg-amber-100 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <UserCheck className="w-3.5 h-3.5" />
-            <span>Fill Demo Credentials (1-Click)</span>
-          </button>
-        </div>
 
         <p className="text-center text-xs text-neutral-500">
           Don't have a student profile?{' '}

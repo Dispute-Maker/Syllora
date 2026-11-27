@@ -1,39 +1,103 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { UserProfile } from '../types';
 
 interface AuthContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
-  login: (email: string, pass: string, redirectPath?: string) => boolean;
-  register: (profileData: Omit<UserProfile, 'id'>, pass: string) => boolean;
-  logout: () => void;
-  updateProfile: (updated: Partial<UserProfile>) => void;
+  isLoading: boolean;
+  profileLoadError: string | null;
+  login: (email: string, pass: string, rememberMe?: boolean) => Promise<UserProfile>;
+  register: (profileData: Pick<UserProfile, 'name' | 'email'>, pass: string) => Promise<UserProfile>;
+  logout: () => Promise<void>;
+  updateProfile: (updated: Partial<Pick<UserProfile, 'name' | 'collegeName' | 'semester'>>) => Promise<UserProfile>;
   redirectAfterLogin: string | null;
   setRedirectAfterLogin: (path: string | null) => void;
 }
 
-const DEFAULT_USER: UserProfile = {
-  id: 'usr-mca-901',
-  name: 'Aman Sharma',
-  email: 'aman.mca24@syllora.edu',
-  studentId: '0827CA231012',
-  course: 'MCA (Master of Computer Applications)',
-  semester: 2,
-  collegeName: 'School of Information Technology & Engineering',
-  avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=250&q=80'
-};
-
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    try {
-      const saved = localStorage.getItem('syllora_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch {
-      return null;
+class AuthRequestError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'AuthRequestError';
+  }
+}
+
+interface ApiErrorBody {
+  error?: {
+    message?: string;
+  };
+}
+
+async function getApiErrorMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (typeof body === 'object' && body !== null && 'error' in body) {
+      const error = (body as ApiErrorBody).error;
+      if (typeof error?.message === 'string') {
+        return error.message;
+      }
     }
+  } catch {
+    // The fallback below keeps malformed server responses from hiding the HTTP status.
+  }
+  return 'The request could not be completed. Please try again.';
+}
+
+async function requestData<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  if (init?.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(path, {
+    ...init,
+    credentials: 'include',
+    headers,
   });
+
+  if (!response.ok) {
+    throw new AuthRequestError(response.status, await getApiErrorMessage(response));
+  }
+
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    throw new Error('The server returned an invalid response.');
+  }
+  if (typeof body !== 'object' || body === null || !('data' in body) || body.data === undefined) {
+    throw new Error('The server returned an invalid response.');
+  }
+  return body.data as T;
+}
+
+async function requestLogout(): Promise<void> {
+  const response = await fetch('/api/v1/auth/logout', {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    throw new AuthRequestError(response.status, await getApiErrorMessage(response));
+  }
+}
+
+function clearCachedProfile(): void {
+  try {
+    localStorage.removeItem('syllora_user');
+  } catch {
+    console.error('Unable to clear the cached profile from this browser.');
+  }
+}
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<UserProfile | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
+  const authVersion = useRef(0);
 
   const [redirectAfterLogin, setRedirectAfterLogin] = useState<string | null>(() => {
     try {
@@ -44,16 +108,39 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
 
   useEffect(() => {
-    try {
-      if (user) {
-        localStorage.setItem('syllora_user', JSON.stringify(user));
-      } else {
-        localStorage.removeItem('syllora_user');
-      }
-    } catch {
-      // ignore
-    }
-  }, [user]);
+    let active = true;
+    const versionAtStart = authVersion.current;
+    clearCachedProfile();
+
+    void requestData<UserProfile>('/api/v1/users/me')
+      .then((profile) => {
+        if (active && authVersion.current === versionAtStart) {
+          setUser(profile);
+          setProfileLoadError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active || authVersion.current !== versionAtStart) {
+          return;
+        }
+        setUser(null);
+        if (error instanceof AuthRequestError && error.status === 401) {
+          setProfileLoadError(null);
+        } else {
+          setProfileLoadError('Unable to load your profile. Please refresh the page and try again.');
+          console.error('Unable to restore the authenticated session.', error);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -67,36 +154,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [redirectAfterLogin]);
 
-  const login = (email: string, _pass: string, redirectPath?: string): boolean => {
-    const loggedUser: UserProfile = {
-      ...DEFAULT_USER,
-      email: email || DEFAULT_USER.email
-    };
-    setUser(loggedUser);
-    if (redirectPath) {
-      setRedirectAfterLogin(redirectPath);
-    }
-    return true;
+  const login = async (
+    email: string,
+    pass: string,
+    rememberMe = true
+  ): Promise<UserProfile> => {
+    const profile = await requestData<UserProfile>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password: pass, rememberMe }),
+    });
+    authVersion.current += 1;
+    setUser(profile);
+    setProfileLoadError(null);
+    return profile;
   };
 
-  const register = (profileData: Omit<UserProfile, 'id'>, _pass: string): boolean => {
-    const newUser: UserProfile = {
-      ...profileData,
-      id: `usr-${Date.now()}`
-    };
-    setUser(newUser);
-    return true;
+  const register = async (
+    profileData: Pick<UserProfile, 'name' | 'email'>,
+    pass: string
+  ): Promise<UserProfile> => {
+    const profile = await requestData<UserProfile>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ ...profileData, password: pass }),
+    });
+    authVersion.current += 1;
+    setUser(profile);
+    setProfileLoadError(null);
+    return profile;
   };
 
-  const logout = () => {
+  const logout = async () => {
+    await requestLogout();
+    authVersion.current += 1;
     setUser(null);
+    setProfileLoadError(null);
+    clearCachedProfile();
     setRedirectAfterLogin(null);
   };
 
-  const updateProfile = (updated: Partial<UserProfile>) => {
-    if (!user) return;
-    const modified = { ...user, ...updated };
-    setUser(modified);
+  const updateProfile = async (
+    updated: Partial<Pick<UserProfile, 'name' | 'collegeName' | 'semester'>>
+  ): Promise<UserProfile> => {
+    const profile = await requestData<UserProfile>('/api/v1/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(updated),
+    });
+    authVersion.current += 1;
+    setUser(profile);
+    setProfileLoadError(null);
+    return profile;
   };
 
   return (
@@ -104,6 +210,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         user,
         isAuthenticated: !!user,
+        isLoading,
+        profileLoadError,
         login,
         register,
         logout,

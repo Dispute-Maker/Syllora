@@ -15,7 +15,15 @@ import {
   Lightbulb,
   SlidersHorizontal
 } from 'lucide-react';
-import { MOCK_RESOURCES, SUBJECTS } from '../data/mockData';
+import type { Resource, ResourceType, Subject } from '../types';
+import {
+  getCourse,
+  getCourseSubjects,
+  listResources,
+  searchExplore,
+  type ExploreSearchResult,
+  type ExploreSearchType,
+} from '../utils/catalogApi';
 
 export type SearchResultKind =
   | 'subject'
@@ -45,6 +53,113 @@ export interface SearchResultItem {
   hasDownloadableFile: boolean;
 }
 
+const resourceTypes = new Set<ResourceType>(['notes', 'pyq', 'solution', 'video']);
+
+function isResourceType(value: ExploreSearchType): value is ResourceType {
+  return resourceTypes.has(value as ResourceType);
+}
+
+function getResourceBadge(type: ResourceType) {
+  switch (type) {
+    case 'notes':
+      return {
+        label: 'Study Notes',
+        style:
+          'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/60 dark:border-amber-900/40',
+      };
+    case 'pyq':
+      return {
+        label: 'Question Paper',
+        style:
+          'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/40',
+      };
+    case 'solution':
+      return {
+        label: 'Solution',
+        style:
+          'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-900/40',
+      };
+    case 'video':
+      return {
+        label: 'YouTube Video',
+        style:
+          'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300 border border-sky-200/60 dark:border-sky-900/40',
+      };
+  }
+}
+
+function toSearchResultItem(result: ExploreSearchResult): SearchResultItem {
+  if (resourceTypes.has(result.kind as ResourceType)) {
+    const type = result.kind as ResourceType;
+    const badge = getResourceBadge(type);
+    const resourceSlug = result.id.startsWith('res-') ? result.id.slice(4) : result.id;
+    return {
+      ...result,
+      kind: type,
+      actionLabel: type === 'video' ? 'Watch Video' : 'View Resource',
+      actionUrl: `/resource/${resourceSlug}`,
+      badgeLabel: badge.label,
+      badgeStyle: badge.style,
+      hasDownloadableFile: type !== 'video',
+    };
+  }
+
+  if (result.kind === 'subject') {
+    return {
+      ...result,
+      actionLabel: 'View Subject Curriculum',
+      actionUrl: `/courses/${result.courseId}/semester/${result.semester}/subject/${result.subjectId}?category=notes`,
+      badgeLabel: 'Academic Subject',
+      badgeStyle:
+        'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200/50 dark:border-purple-800/40',
+      hasDownloadableFile: false,
+    };
+  }
+
+  return {
+    ...result,
+    kind: 'topic',
+    actionLabel: 'View Unit Topics',
+    actionUrl: `/courses/${result.courseId}/semester/${result.semester}/subject/${result.subjectId}/unit/${result.unitNumber}?category=notes`,
+    badgeLabel: 'Syllabus Topic',
+    badgeStyle:
+      'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/50 dark:border-amber-800/40',
+    hasDownloadableFile: false,
+  };
+}
+
+function toResourceSearchResult(
+  resource: Resource,
+  subject: Subject | undefined,
+  courseCode: string,
+): SearchResultItem {
+  const badge = getResourceBadge(resource.type);
+  const unit = subject?.units.find(item => item.unitNumber === resource.unitId);
+  return {
+    id: `res-${resource.id}`,
+    kind: resource.type,
+    title: resource.title,
+    description: resource.description,
+    courseCode,
+    courseId: resource.courseId,
+    semester: resource.semesterId,
+    subjectName: subject?.name || resource.subjectId,
+    subjectCode: subject?.code || '',
+    subjectId: resource.subjectId,
+    unitNumber: resource.unitId,
+    unitTitle: resource.unitId === undefined
+      ? undefined
+      : unit
+        ? `Unit ${resource.unitId}: ${unit.title}`
+        : `Unit ${resource.unitId}`,
+    actionLabel: resource.type === 'video' ? 'Watch Video' : 'View Resource',
+    actionUrl: `/resource/${resource.id}`,
+    badgeLabel: badge.label,
+    badgeStyle: badge.style,
+    hasDownloadableFile: resource.type !== 'video',
+  };
+}
+
 export const ExplorePage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -59,22 +174,66 @@ export const ExplorePage: React.FC = () => {
   // Filters state
   const [selectedSemester, setSelectedSemester] = useState<string>('all');
   const [selectedSubject, setSelectedSubject] = useState<string>('all');
-  const [selectedType, setSelectedType] = useState<string>('all');
+  const [selectedType, setSelectedType] = useState<ExploreSearchType>('all');
+  const [resourcePage, setResourcePage] = useState(1);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [courseCode, setCourseCode] = useState('MCA');
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [searchReload, setSearchReload] = useState(0);
+  const [resourcePagination, setResourcePagination] = useState<{
+    page: number;
+    totalPages: number;
+    total: number;
+  } | null>(null);
 
   // Keep state synchronized with URL search parameter (e.g. when landing from HomePage)
   useEffect(() => {
     const qParam = searchParams.get('q') || '';
     setSearchInput(qParam);
     setActiveQuery(qParam);
+    setResourcePage(1);
   }, [searchParams]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalogLoading(true);
+    setCatalogError(null);
+    void Promise.all([
+      getCourse('mca', controller.signal),
+      getCourseSubjects('mca', controller.signal),
+    ])
+      .then(([course, courseSubjects]) => {
+        setCourseCode(course.code);
+        setSubjects(
+          courseSubjects.filter(subject => !subject.isElective && !subject.isProvisional),
+        );
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(
+            error instanceof Error ? error.message : 'Unable to load the academic catalogue.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCatalogLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [catalogReload]);
 
   // Dynamically available subjects based on selected semester
   const availableSubjects = useMemo(() => {
     if (selectedSemester === 'all') {
-      return SUBJECTS;
+      return subjects;
     }
-    return SUBJECTS.filter(s => s.semester === Number(selectedSemester));
-  }, [selectedSemester]);
+    return subjects.filter(s => s.semester === Number(selectedSemester));
+  }, [selectedSemester, subjects]);
 
   // Reset selected subject if it does not belong to the selected semester
   useEffect(() => {
@@ -91,6 +250,7 @@ export const ExplorePage: React.FC = () => {
     e.preventDefault();
     const trimmed = searchInput.trim();
     setActiveQuery(trimmed);
+    setResourcePage(1);
 
     if (trimmed) {
       setSearchParams({ q: trimmed });
@@ -107,6 +267,7 @@ export const ExplorePage: React.FC = () => {
     setSelectedSemester('all');
     setSelectedSubject('all');
     setSelectedType('all');
+    setResourcePage(1);
   };
 
   // Reset all filters to default
@@ -114,6 +275,7 @@ export const ExplorePage: React.FC = () => {
     setSelectedSemester('all');
     setSelectedSubject('all');
     setSelectedType('all');
+    setResourcePage(1);
   };
 
   const isFiltersActive =
@@ -121,196 +283,112 @@ export const ExplorePage: React.FC = () => {
     selectedSubject !== 'all' ||
     selectedType !== 'all';
 
-  // Search Engine Algorithm
-  const searchResults: SearchResultItem[] = useMemo(() => {
-    const q = activeQuery.toLowerCase().trim();
-    if (!q) return [];
+  useEffect(() => {
+    const query = activeQuery.trim();
+    if (!query) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError(null);
+      setResourcePagination(null);
+      return;
+    }
 
-    const terms = q.split(/\s+/).filter(Boolean);
+    if (catalogLoading) {
+      setSearchLoading(true);
+      return;
+    }
 
-    // Text matcher helper (matches full query phrase or all whitespace-separated terms)
-    const matchesText = (text?: string): boolean => {
-      if (!text) return false;
-      const lower = text.toLowerCase();
-      return lower.includes(q) || terms.every(t => lower.includes(t));
-    };
+    if (catalogError) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      setSearchError(catalogError);
+      setResourcePagination(null);
+      return;
+    }
 
-    const results: SearchResultItem[] = [];
+    const controller = new AbortController();
+    setSearchLoading(true);
+    setSearchError(null);
+    setResourcePagination(null);
 
-    // Helper for resource badge styling
-    const getResourceBadge = (type: string) => {
-      switch (type) {
-        case 'notes':
-          return {
-            label: 'Study Notes',
-            style:
-              'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/60 dark:border-amber-900/40'
-          };
-        case 'pyq':
-          return {
-            label: 'Question Paper',
-            style:
-              'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/60 dark:border-rose-900/40'
-          };
-        case 'solution':
-          return {
-            label: 'Solution',
-            style:
-              'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-900/40'
-          };
-        case 'video':
-          return {
-            label: 'YouTube Video',
-            style:
-              'bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300 border border-sky-200/60 dark:border-sky-900/40'
-          };
-        default:
-          return {
-            label: 'Resource',
-            style: 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-          };
-      }
-    };
+    const semester = selectedSemester === 'all' ? undefined : Number(selectedSemester);
+    const subjectId = selectedSubject === 'all' ? undefined : selectedSubject;
 
-    // 1. Search across verified academic resources (Notes, PYQs, Solutions, Videos)
-    for (const res of MOCK_RESOURCES) {
-      const subject = SUBJECTS.find(s => s.id === res.subjectId);
-      let unitTitle = '';
-      if (res.unitId && subject?.units) {
-        const u = subject.units.find(un => un.unitNumber === res.unitId);
-        if (u) unitTitle = `Unit ${res.unitId}: ${u.title}`;
-        else unitTitle = `Unit ${res.unitId}`;
-      }
-
-      const matches =
-        matchesText(res.title) ||
-        matchesText(res.description) ||
-        matchesText(subject?.name) ||
-        matchesText(subject?.code) ||
-        matchesText(unitTitle) ||
-        res.keywords.some(k => matchesText(k));
-
-      if (matches) {
-        // Filter verification
-        if (selectedSemester !== 'all' && res.semesterId !== Number(selectedSemester)) {
-          continue;
-        }
-        if (selectedSubject !== 'all' && res.subjectId !== selectedSubject) {
-          continue;
-        }
-        if (selectedType !== 'all' && res.type !== selectedType) {
-          continue;
-        }
-
-        const badge = getResourceBadge(res.type);
-        results.push({
-          id: `res-${res.id}`,
-          kind: res.type,
-          title: res.title,
-          description: res.description,
-          courseCode: 'MCA',
+    if (isResourceType(selectedType)) {
+      void listResources(
+        {
           courseId: 'mca',
-          semester: res.semesterId,
-          subjectName: subject?.name || res.subjectId,
-          subjectCode: subject?.code || '',
-          subjectId: res.subjectId,
-          unitNumber: res.unitId,
-          unitTitle: unitTitle || undefined,
-          actionLabel: res.type === 'video' ? 'Watch Video' : 'View Resource',
-          actionUrl: `/resource/${res.id}`,
-          badgeLabel: badge.label,
-          badgeStyle: badge.style,
-          hasDownloadableFile: res.type !== 'video'
+          semesterId: semester,
+          subjectId,
+          type: selectedType,
+          q: query,
+          page: resourcePage,
+          limit: 20,
+        },
+        controller.signal,
+      )
+        .then(result => {
+          const subjectById = new Map(subjects.map(subject => [subject.id, subject]));
+          setSearchResults(
+            result.data.map(resource =>
+              toResourceSearchResult(resource, subjectById.get(resource.subjectId), courseCode),
+            ),
+          );
+          setResourcePagination(result.pagination);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setSearchError(
+              error instanceof Error ? error.message : 'Unable to search resources right now.',
+            );
+            setSearchResults([]);
+            setResourcePagination(null);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
         });
-      }
+    } else {
+      void searchExplore(
+        {
+          q: query,
+          semester,
+          subjectId,
+          type: selectedType,
+        },
+        controller.signal,
+      )
+        .then(results => {
+          setSearchResults(results.map(toSearchResultItem));
+          setResourcePagination(null);
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setSearchError(
+              error instanceof Error ? error.message : 'Unable to search the catalogue right now.',
+            );
+            setSearchResults([]);
+            setResourcePagination(null);
+          }
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setSearchLoading(false);
+        });
     }
 
-    // 2. Search across academic subjects (Academic Subject Matches)
-    if (selectedType === 'all' || selectedType === 'subject') {
-      for (const sub of SUBJECTS) {
-        const matches =
-          matchesText(sub.name) ||
-          matchesText(sub.code) ||
-          matchesText(sub.description);
-
-        if (matches) {
-          if (selectedSemester !== 'all' && sub.semester !== Number(selectedSemester)) {
-            continue;
-          }
-          if (selectedSubject !== 'all' && sub.id !== selectedSubject) {
-            continue;
-          }
-
-          results.push({
-            id: `sub-${sub.id}`,
-            kind: 'subject',
-            title: `${sub.code}: ${sub.name}`,
-            description: sub.description,
-            courseCode: 'MCA',
-            courseId: 'mca',
-            semester: sub.semester,
-            subjectName: sub.name,
-            subjectCode: sub.code,
-            subjectId: sub.id,
-            actionLabel: 'View Subject Curriculum',
-            actionUrl: `/courses/mca/semester/${sub.semester}/subject/${sub.id}?category=notes`,
-            badgeLabel: 'Academic Subject',
-            badgeStyle:
-              'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border border-purple-200/50 dark:border-purple-800/40',
-            hasDownloadableFile: false
-          });
-        }
-      }
-    }
-
-    // 3. Search across prescribed syllabus units & topics
-    if (selectedType === 'all' || selectedType === 'topic') {
-      for (const sub of SUBJECTS) {
-        if (selectedSemester !== 'all' && sub.semester !== Number(selectedSemester)) {
-          continue;
-        }
-        if (selectedSubject !== 'all' && sub.id !== selectedSubject) {
-          continue;
-        }
-
-        for (const unit of sub.units) {
-          const unitTitleMatches = matchesText(unit.title);
-          const matchingTopics = unit.topics.filter(t => matchesText(t));
-
-          if (unitTitleMatches || matchingTopics.length > 0) {
-            const matchedTopicName = matchingTopics[0] || unit.title;
-            const extraTopicsCount =
-              matchingTopics.length > 1
-                ? ` (+${matchingTopics.length - 1} related topics)`
-                : '';
-
-            results.push({
-              id: `topic-${sub.id}-u${unit.unitNumber}`,
-              kind: 'topic',
-              title: `${matchedTopicName}${extraTopicsCount}`,
-              description: `Prescribed syllabus topic under Unit ${unit.unitNumber} (${unit.title}) for ${sub.name}.`,
-              courseCode: 'MCA',
-              courseId: 'mca',
-              semester: sub.semester,
-              subjectName: sub.name,
-              subjectCode: sub.code,
-              subjectId: sub.id,
-              unitNumber: unit.unitNumber,
-              unitTitle: `Unit ${unit.unitNumber}: ${unit.title}`,
-              actionLabel: 'View Unit Topics',
-              actionUrl: `/courses/mca/semester/${sub.semester}/subject/${sub.id}/unit/${unit.unitNumber}?category=notes`,
-              badgeLabel: 'Syllabus Topic',
-              badgeStyle:
-                'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200/50 dark:border-amber-800/40',
-              hasDownloadableFile: false
-            });
-          }
-        }
-      }
-    }
-
-    return results;
-  }, [activeQuery, selectedSemester, selectedSubject, selectedType]);
+    return () => controller.abort();
+  }, [
+    activeQuery,
+    catalogError,
+    catalogLoading,
+    courseCode,
+    resourcePage,
+    selectedSemester,
+    selectedSubject,
+    selectedType,
+    subjects,
+    searchReload,
+  ]);
 
   // Helper for rendering item icons
   const renderItemIcon = (kind: SearchResultKind) => {
@@ -488,7 +566,10 @@ export const ExplorePage: React.FC = () => {
             </label>
             <select
               value={selectedSemester}
-              onChange={e => setSelectedSemester(e.target.value)}
+              onChange={e => {
+                setSelectedSemester(e.target.value);
+                setResourcePage(1);
+              }}
               className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700/80 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white px-2.5 py-2 focus:outline-none focus:border-[#E6A02D] cursor-pointer truncate"
             >
               <option value="all">All Semesters</option>
@@ -506,7 +587,10 @@ export const ExplorePage: React.FC = () => {
             </label>
             <select
               value={selectedSubject}
-              onChange={e => setSelectedSubject(e.target.value)}
+              onChange={e => {
+                setSelectedSubject(e.target.value);
+                setResourcePage(1);
+              }}
               className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700/80 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white px-2.5 py-2 focus:outline-none focus:border-[#E6A02D] cursor-pointer truncate"
             >
               <option value="all">All Subjects</option>
@@ -525,7 +609,10 @@ export const ExplorePage: React.FC = () => {
             </label>
             <select
               value={selectedType}
-              onChange={e => setSelectedType(e.target.value)}
+              onChange={e => {
+                setSelectedType(e.target.value as ExploreSearchType);
+                setResourcePage(1);
+              }}
               className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700/80 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white px-2.5 py-2 focus:outline-none focus:border-[#E6A02D] cursor-pointer truncate"
             >
               <option value="all">All Types</option>
@@ -542,13 +629,48 @@ export const ExplorePage: React.FC = () => {
 
       {/* Results Header Count */}
       <div className="text-xs text-neutral-500 dark:text-neutral-400 px-1">
-        Showing <span className="font-bold text-[#25252B] dark:text-white">{searchResults.length}</span>{' '}
-        {searchResults.length === 1 ? 'academic result' : 'academic results'} for &ldquo;
+        {resourcePagination
+          ? `Showing ${searchResults.length} of ${resourcePagination.total} academic results for `
+          : `Showing ${searchResults.length} ${searchResults.length === 1 ? 'academic result' : 'academic results'} for `}
         <span className="font-semibold text-[#E6A02D]">{activeQuery}</span>&rdquo;
       </div>
 
       {/* Results List or No Results State */}
-      {searchResults.length > 0 ? (
+      {catalogLoading || searchLoading ? (
+        <div className="bg-white dark:bg-neutral-800/90 rounded-3xl p-8 sm:p-14 text-center border border-neutral-200 dark:border-neutral-700 space-y-3">
+          <div className="w-8 h-8 border-2 border-[#E6A02D] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            {catalogLoading ? 'Loading the academic catalogue…' : 'Searching academic resources…'}
+          </p>
+        </div>
+      ) : searchError ? (
+        <div className="bg-white dark:bg-neutral-800/90 rounded-3xl p-8 sm:p-14 text-center border border-rose-200 dark:border-rose-900/50 space-y-4 max-w-lg mx-auto">
+          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+          <div className="space-y-1">
+            <h3 className="text-base font-bold text-[#25252B] dark:text-white font-['Poppins']">
+              Search is unavailable
+            </h3>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">{searchError}</p>
+          </div>
+          {catalogError ? (
+            <button
+              type="button"
+              onClick={() => setCatalogReload(value => value + 1)}
+              className="px-4 py-2 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setSearchReload(value => value + 1)}
+              className="px-4 py-2 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] text-white text-xs font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+          )}
+        </div>
+      ) : searchResults.length > 0 ? (
         <div className="space-y-3">
           {searchResults.map(item => (
             <div
@@ -652,6 +774,32 @@ export const ExplorePage: React.FC = () => {
               Clear Search
             </button>
           </div>
+        </div>
+      )}
+
+      {resourcePagination && resourcePagination.totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3">
+          <button
+            type="button"
+            disabled={resourcePage <= 1}
+            onClick={() => setResourcePage(page => Math.max(1, page - 1))}
+            className="px-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-semibold text-neutral-700 dark:text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#E6A02D] cursor-pointer"
+          >
+            Previous
+          </button>
+          <span className="text-xs text-neutral-500 dark:text-neutral-400">
+            Page {resourcePagination.page} of {resourcePagination.totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={resourcePage >= resourcePagination.totalPages}
+            onClick={() =>
+              setResourcePage(page => Math.min(resourcePagination.totalPages, page + 1))
+            }
+            className="px-4 py-2 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-semibold text-neutral-700 dark:text-neutral-200 disabled:opacity-40 disabled:cursor-not-allowed hover:border-[#E6A02D] cursor-pointer"
+          >
+            Next
+          </button>
         </div>
       )}
     </div>

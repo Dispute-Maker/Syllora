@@ -9,6 +9,21 @@ export const SettingsPage: React.FC = () => {
   const { logout } = useAuth();
   const navigate = useNavigate();
   const [passwordNotice, setPasswordNotice] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setLogoutError('');
+    setIsLoggingOut(true);
+    try {
+      await logout();
+      navigate('/login');
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : 'Unable to sign out. Please try again.');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   return (
     <div className="max-w-3xl mx-auto space-y-8 pb-12">
@@ -89,16 +104,19 @@ export const SettingsPage: React.FC = () => {
         {/* Sign Out Card */}
         <div className="pt-4 flex justify-end">
           <button
-            onClick={() => {
-              logout();
-              navigate('/login');
-            }}
-            className="px-5 py-2.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer"
+            onClick={() => void handleLogout()}
+            disabled={isLoggingOut}
+            className="px-5 py-2.5 rounded-xl bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-70 text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
           >
             <LogOut className="w-4 h-4" />
-            <span>Log Out of Syllora</span>
+            <span>{isLoggingOut ? 'Signing out…' : 'Log Out of Syllora'}</span>
           </button>
         </div>
+        {logoutError && (
+          <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium">
+            {logoutError}
+          </div>
+        )}
       </div>
     </div>
   );

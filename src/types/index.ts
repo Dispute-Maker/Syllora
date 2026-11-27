@@ -10,6 +10,7 @@ export interface Resource {
   subjectId: string;
   unitId?: number; // Optional: PYQs may span all units
   fileUrl?: string;
+  hasPdfFile?: boolean;
   videoUrl?: string;
   examYear?: string;
   examSession?: 'Nov-Dec' | 'May-June';
@@ -65,9 +66,10 @@ export interface UserProfile {
   id: string;
   name: string;
   email: string;
-  studentId: string;
-  course: string;
-  semester: number;
-  collegeName: string;
+  role: 'student' | 'admin';
+  studentId?: string;
+  course?: string;
+  semester?: number;
+  collegeName?: string;
   avatarUrl?: string;
 }

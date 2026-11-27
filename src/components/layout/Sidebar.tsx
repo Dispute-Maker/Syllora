@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Home,
@@ -10,9 +10,11 @@ import {
   HelpCircle,
   LogOut,
   LogIn,
-  X
+  X,
+  ShieldCheck
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { getAdminDashboard } from '../../utils/catalogApi';
 
 interface Props {
   isOpen: boolean;
@@ -22,10 +24,31 @@ interface Props {
 export const Sidebar: React.FC<Props> = ({ isOpen, onClose }) => {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  const [logoutError, setLogoutError] = useState('');
+  const [hasAdminAccess, setHasAdminAccess] = useState(false);
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  React.useEffect(() => {
+    if (!isAuthenticated) {
+      setHasAdminAccess(false);
+      return;
+    }
+    const controller = new AbortController();
+    void getAdminDashboard(controller.signal)
+      .then(() => setHasAdminAccess(true))
+      .catch(() => {
+        if (!controller.signal.aborted) setHasAdminAccess(false);
+      });
+    return () => controller.abort();
+  }, [isAuthenticated, user?.id, user?.role]);
+
+  const handleLogout = async () => {
+    setLogoutError('');
+    try {
+      await logout();
+      navigate('/login');
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : 'Unable to sign out. Please try again.');
+    }
   };
 
   const handleLinkClick = () => {
@@ -41,6 +64,9 @@ export const Sidebar: React.FC<Props> = ({ isOpen, onClose }) => {
     { label: 'YouTube Learning', path: '/youtube-learning', icon: Video },
     { label: 'Profile', path: '/profile', icon: User },
     { label: 'Settings', path: '/settings', icon: Settings },
+    ...(hasAdminAccess
+      ? [{ label: 'Admin Dashboard', path: '/admin', icon: ShieldCheck }]
+      : []),
   ];
 
   return (
@@ -149,6 +175,11 @@ export const Sidebar: React.FC<Props> = ({ isOpen, onClose }) => {
 
         {/* Account Bottom Section */}
         <div className="p-4 border-t border-neutral-100 dark:border-neutral-800/80 bg-neutral-50/70 dark:bg-neutral-950">
+          {logoutError && (
+            <div role="alert" className="mb-3 text-[11px] text-rose-700">
+              {logoutError}
+            </div>
+          )}
           {isAuthenticated && user ? (
             <div className="flex items-center justify-between gap-3">
               <div
@@ -167,15 +198,13 @@ export const Sidebar: React.FC<Props> = ({ isOpen, onClose }) => {
                   <p className="text-xs font-bold text-[#25252B] dark:text-white truncate">
                     {user.name}
                   </p>
-                  <div className="mt-0.5">
-                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#E6A02D]/20 text-[#E6A02D] border border-[#E6A02D]/40">
-                      MCA Sem {user.semester}
-                    </span>
-                  </div>
+                  <p className="mt-0.5 text-[10px] text-neutral-500 dark:text-neutral-400 truncate">
+                    {user.email}
+                  </p>
                 </div>
               </div>
               <button
-                onClick={handleLogout}
+                onClick={() => void handleLogout()}
                 title="Logout"
                 aria-label="Logout"
                 className="p-2 text-neutral-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors cursor-pointer"

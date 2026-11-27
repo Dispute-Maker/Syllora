@@ -6,19 +6,17 @@ import { useAuth } from '../context/AuthContext';
 export const RegisterPage: React.FC = () => {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [studentId, setStudentId] = useState('');
-  const [course, setCourse] = useState('MCA (Master of Computer Applications)');
-  const [semester, setSemester] = useState(1);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { register } = useAuth();
   const navigate = useNavigate();
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name || !email || !studentId || !password) {
+    if (!name || !email || !password) {
       setError('Please fill out all registration fields.');
       return;
     }
@@ -27,19 +25,16 @@ export const RegisterPage: React.FC = () => {
       return;
     }
 
-    register(
-      {
-        name,
-        email,
-        studentId,
-        course,
-        semester,
-        collegeName: 'School of Information Technology & Engineering'
-      },
-      password
-    );
-
-    navigate('/profile');
+    setError('');
+    setIsSubmitting(true);
+    try {
+      await register({ name, email }, password);
+      navigate('/profile', { state: { authNotice: 'Account created successfully. You are signed in.' } });
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to create your account. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -58,7 +53,7 @@ export const RegisterPage: React.FC = () => {
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium">
+          <div role="alert" className="p-3 rounded-xl bg-rose-50 text-rose-800 text-xs font-medium">
             {error}
           </div>
         )}
@@ -71,6 +66,7 @@ export const RegisterPage: React.FC = () => {
             <input
               type="text"
               required
+              autoComplete="name"
               value={name}
               onChange={e => setName(e.target.value)}
               placeholder="e.g. Aman Sharma"
@@ -80,60 +76,17 @@ export const RegisterPage: React.FC = () => {
 
           <div>
             <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
-              Student Email
+              Email Address
             </label>
             <input
               type="email"
               required
+              autoComplete="email"
               value={email}
               onChange={e => setEmail(e.target.value)}
-              placeholder="e.g. student@college.edu"
+              placeholder="e.g. student@example.com"
               className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white p-2.5 focus:outline-none focus:border-[#E6A02D]"
             />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
-              Student ID / Enrollment Number
-            </label>
-            <input
-              type="text"
-              required
-              value={studentId}
-              onChange={e => setStudentId(e.target.value)}
-              placeholder="e.g. 0827CA231012"
-              className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white p-2.5 focus:outline-none focus:border-[#E6A02D]"
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
-                Programme
-              </label>
-              <select
-                value={course}
-                onChange={e => setCourse(e.target.value)}
-                className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white p-2.5 focus:outline-none focus:border-[#E6A02D]"
-              >
-                <option value="MCA (Master of Computer Applications)">MCA</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 mb-1">
-                Semester
-              </label>
-              <select
-                value={semester}
-                onChange={e => setSemester(Number(e.target.value))}
-                className="w-full text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-900 text-[#25252B] dark:text-white p-2.5 focus:outline-none focus:border-[#E6A02D]"
-              >
-                <option value={1}>Semester 1</option>
-                <option value={2}>Semester 2</option>
-                <option value={3}>Semester 3</option>
-                <option value={4}>Semester 4</option>
-              </select>
-            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -144,6 +97,8 @@ export const RegisterPage: React.FC = () => {
               <input
                 type="password"
                 required
+                minLength={8}
+                autoComplete="new-password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 placeholder="••••••••"
@@ -157,6 +112,8 @@ export const RegisterPage: React.FC = () => {
               <input
                 type="password"
                 required
+                minLength={8}
+                autoComplete="new-password"
                 value={confirmPassword}
                 onChange={e => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
@@ -167,10 +124,11 @@ export const RegisterPage: React.FC = () => {
 
           <button
             type="submit"
-            className="w-full py-3 mt-2 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] text-white font-semibold text-xs transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            disabled={isSubmitting}
+            className="w-full py-3 mt-2 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] disabled:opacity-70 text-white font-semibold text-xs transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed"
           >
             <UserPlus className="w-4 h-4" />
-            <span>Complete Registration</span>
+            <span>{isSubmitting ? 'Creating account…' : 'Complete Registration'}</span>
           </button>
         </form>
 

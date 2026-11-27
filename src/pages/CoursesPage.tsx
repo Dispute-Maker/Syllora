@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  ChevronLeft,
   ChevronRight,
   CheckCircle,
   Clock,
@@ -20,11 +21,101 @@ import {
   FlaskConical,
   Scale
 } from 'lucide-react';
-import { COURSES, SUBJECTS, MOCK_RESOURCES } from '../data/mockData';
 import { Breadcrumbs } from '../components/common/Breadcrumbs';
 import { ResourceCard } from '../components/common/ResourceCard';
+import {
+  getCourse,
+  getCourses,
+  getCourseSubjects,
+  getSubject,
+  listAllResources,
+} from '../utils/catalogApi';
+import type { Course, Resource, Subject } from '../types';
 
 type AcademicCategory = 'syllabus' | 'notes' | 'pyq';
+
+const courseDisplayOrder = ['mca', 'btech', 'mba', 'pharmacy', 'llb', 'other'];
+
+const CatalogState: React.FC<{
+  title: string;
+  message: string;
+  loading?: boolean;
+  onRetry?: () => void;
+}> = ({ title, message, loading = false, onRetry }) => (
+  <div
+    className="bg-white dark:bg-neutral-800 rounded-3xl p-8 sm:p-10 text-center border border-dashed border-neutral-200 dark:border-neutral-700 space-y-3 max-w-lg mx-auto"
+    role={loading ? 'status' : 'alert'}
+  >
+    {!loading && <AlertCircle className="w-6 h-6 text-[#E6A02D] mx-auto" />}
+    <h3 className="text-sm sm:text-base font-bold text-[#25252B] dark:text-white font-['Poppins']">
+      {title}
+    </h3>
+    <p className="text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">{message}</p>
+    {onRetry && (
+      <button
+        type="button"
+        onClick={onRetry}
+        className="px-4 py-2 rounded-xl bg-[#E6A02D] hover:bg-[#cf8e24] text-white text-xs font-semibold transition-colors cursor-pointer"
+      >
+        Try again
+      </button>
+    )}
+  </div>
+);
+
+const RESOURCE_CARDS_PER_PAGE = 12;
+
+const ResourceCardGrid: React.FC<{
+  resources: Resource[];
+  subjectName: string;
+  className: string;
+}> = ({ resources, subjectName, className }) => {
+  const [page, setPage] = useState(1);
+  const resourceIds = resources.map(resource => resource.id).join('|');
+  const totalPages = Math.ceil(resources.length / RESOURCE_CARDS_PER_PAGE);
+  const start = (page - 1) * RESOURCE_CARDS_PER_PAGE;
+
+  useEffect(() => {
+    setPage(1);
+  }, [resourceIds]);
+
+  return (
+    <>
+      <div className={className}>
+        {resources.slice(start, start + RESOURCE_CARDS_PER_PAGE).map(resource => (
+          <ResourceCard key={resource.id} resource={resource} subjectName={subjectName} />
+        ))}
+      </div>
+      {totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-4">
+          <p className="text-xs text-neutral-500 dark:text-neutral-400" role="status">
+            Showing {start + 1}–{Math.min(start + RESOURCE_CARDS_PER_PAGE, resources.length)} of {resources.length} resources · Page {page} of {totalPages}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setPage(current => Math.max(1, current - 1))}
+              disabled={page === 1}
+              className="inline-flex items-center gap-1 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-600 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Previous
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage(current => Math.min(totalPages, current + 1))}
+              disabled={page === totalPages}
+              className="inline-flex items-center gap-1 rounded-xl border border-neutral-200 px-3 py-2 text-xs font-semibold text-neutral-600 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300"
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
 
 export const CoursesPage: React.FC = () => {
   const { courseId, semesterNum, subjectId, unitNum } = useParams<{
@@ -36,11 +127,233 @@ export const CoursesPage: React.FC = () => {
 
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const [catalogReload, setCatalogReload] = useState(0);
+  const [resourceReload, setResourceReload] = useState(0);
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  const [coursesError, setCoursesError] = useState<string | null>(null);
+  const [currentCourse, setCurrentCourse] = useState<Course | null>(null);
+  const [courseLoading, setCourseLoading] = useState(false);
+  const [courseError, setCourseError] = useState<string | null>(null);
+  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjectsLoading, setSubjectsLoading] = useState(false);
+  const [subjectsError, setSubjectsError] = useState<string | null>(null);
+  const [currentSubject, setCurrentSubject] = useState<Subject | null>(null);
+  const [subjectLoading, setSubjectLoading] = useState(false);
+  const [subjectError, setSubjectError] = useState<string | null>(null);
+  const [catalogResources, setCatalogResources] = useState<Resource[]>([]);
+  const [catalogResourcesLoading, setCatalogResourcesLoading] = useState(false);
+  const [catalogResourcesError, setCatalogResourcesError] = useState<string | null>(null);
+  const [catalogResourcesScope, setCatalogResourcesScope] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (courseId) {
+      setCoursesLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCoursesLoading(true);
+    setCoursesError(null);
+    void getCourses(controller.signal)
+      .then((result) => {
+        const order = new Map(courseDisplayOrder.map((id, index) => [id, index]));
+        result.sort(
+          (left, right) =>
+            (order.get(left.id) ?? courseDisplayOrder.length) -
+            (order.get(right.id) ?? courseDisplayOrder.length),
+        );
+        setCourses(result);
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCoursesError(
+            error instanceof Error ? error.message : 'Unable to load courses right now.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCoursesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [courseId, catalogReload]);
+
+  useEffect(() => {
+    if (!courseId) {
+      setCurrentCourse(null);
+      setCourseLoading(false);
+      setCourseError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCourseLoading(true);
+    setCourseError(null);
+    void getCourse(courseId, controller.signal)
+      .then(setCurrentCourse)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCourseError(
+            error instanceof Error ? error.message : 'Unable to load this course right now.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCourseLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [courseId, catalogReload]);
+
+  useEffect(() => {
+    if (!courseId) {
+      setSubjects([]);
+      setSubjectsLoading(false);
+      setSubjectsError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSubjectsLoading(true);
+    setSubjectsError(null);
+    void getCourseSubjects(courseId, controller.signal)
+      .then(setSubjects)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setSubjectsError(
+            error instanceof Error ? error.message : 'Unable to load this curriculum right now.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSubjectsLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [courseId, catalogReload]);
+
+  useEffect(() => {
+    if (!subjectId) {
+      setCurrentSubject(null);
+      setSubjectLoading(false);
+      setSubjectError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setSubjectLoading(true);
+    setSubjectError(null);
+    void getSubject(subjectId, controller.signal)
+      .then(setCurrentSubject)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setSubjectError(
+            error instanceof Error ? error.message : 'Unable to load this subject right now.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setSubjectLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [subjectId, catalogReload]);
 
   // Active category: 'syllabus' | 'notes' | 'pyq'
   const categoryParam = searchParams.get('category');
   const activeCategory: AcademicCategory =
     categoryParam === 'notes' ? 'notes' : categoryParam === 'pyq' ? 'pyq' : 'syllabus';
+  const currentResourceScope = JSON.stringify([
+    courseId,
+    semesterNum,
+    subjectId,
+    unitNum,
+    activeCategory,
+  ]);
+
+  useEffect(() => {
+    if (!courseId || activeCategory === 'syllabus') {
+      setCatalogResources([]);
+      setCatalogResourcesLoading(false);
+      setCatalogResourcesError(null);
+      setCatalogResourcesScope(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCatalogResources([]);
+    setCatalogResourcesLoading(true);
+    setCatalogResourcesError(null);
+    setCatalogResourcesScope(currentResourceScope);
+    const filters = {
+      courseId,
+      semesterId: semesterNum ? Number(semesterNum) : undefined,
+      subjectId,
+      unitId: unitNum ? Number(unitNum) : undefined,
+      q: '',
+    };
+    const resourceTypes = subjectId && !unitNum && activeCategory === 'pyq'
+      ? ['pyq', 'solution'] as const
+      : unitNum
+        ? [undefined] as const
+        : [activeCategory === 'notes' ? 'notes' : 'pyq'] as const;
+    void Promise.all(
+      resourceTypes.map(type =>
+        listAllResources({ ...filters, ...(type ? { type } : {}) }, controller.signal),
+      ),
+    )
+      .then(resources => {
+        if (!controller.signal.aborted) {
+          setCatalogResources(
+            resources
+              .flat()
+              .sort((left, right) =>
+                Date.parse(right.dateAdded) - Date.parse(left.dateAdded) ||
+                left.id.localeCompare(right.id),
+              ),
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogResourcesError(
+            error instanceof Error ? error.message : 'Unable to load learning resources.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCatalogResourcesLoading(false);
+      });
+
+    return () => controller.abort();
+  }, [courseId, semesterNum, subjectId, unitNum, activeCategory, currentResourceScope, resourceReload]);
+
+  const resourceCatalogueState = activeCategory === 'syllabus' ? null :
+    catalogResourcesScope !== currentResourceScope || catalogResourcesLoading ? (
+    <CatalogState
+      title="Loading resources"
+      message="Please wait while published learning resources load."
+      loading
+    />
+  ) : catalogResourcesError ? (
+    <CatalogState
+      title="Resources unavailable"
+      message={catalogResourcesError}
+      onRetry={() => setResourceReload(value => value + 1)}
+    />
+  ) : null;
+  const hasCurrentResourceScope = catalogResourcesScope === currentResourceScope;
+  const visibleCatalogResources = hasCurrentResourceScope ? catalogResources : [];
+  const resourceRequestStatus = !hasCurrentResourceScope || catalogResourcesLoading
+    ? 'Loading…'
+    : catalogResourcesError
+      ? 'Unavailable'
+      : null;
+  const formatResourceCount = (count: number, singular: string, plural: string) =>
+    resourceRequestStatus ?? `${count} ${count === 1 ? singular : plural}`;
+  const formatResourceAvailability = (count: number, emptyLabel: string) =>
+    resourceRequestStatus ?? (count > 0 ? `${count} Available` : emptyLabel);
 
   const setCategory = (cat: AcademicCategory) => {
     if (cat === 'syllabus') {
@@ -148,13 +461,26 @@ export const CoursesPage: React.FC = () => {
             Academic Programmes
           </h1>
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 mt-1">
-            Select your enrolled degree programme to navigate official syllabus structures, semester curriculums, notes, and question papers.
+            Explore available academic programmes and browse official syllabuses, semester curricula, notes, and question papers.
           </p>
         </div>
 
         {/* Six Course Selection Grid - Compact on Mobile, 2 on Tablet, 3 on Desktop */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
-          {COURSES.map(course => {
+          {coursesLoading ? (
+            <CatalogState title="Loading courses" message="Please wait while the catalogue loads." loading />
+          ) : coursesError ? (
+            <CatalogState
+              title="Courses unavailable"
+              message={coursesError}
+              onRetry={() => setCatalogReload((value) => value + 1)}
+            />
+          ) : courses.length === 0 ? (
+            <CatalogState
+              title="No courses available"
+              message="There are no academic programmes in the catalogue yet."
+            />
+          ) : courses.map(course => {
             const isActive = course.status === 'active';
             const Icon = getCourseIcon(course.id);
 
@@ -245,7 +571,18 @@ export const CoursesPage: React.FC = () => {
   }
 
   // 2. Programme Overview Page (e.g. /courses/mca)
-  const currentCourse = COURSES.find(c => c.id === courseId);
+  if (courseLoading || currentCourse?.id !== courseId) {
+    return <CatalogState title="Loading course" message="Please wait while the course loads." loading />;
+  }
+  if (courseError) {
+    return (
+      <CatalogState
+        title="Course unavailable"
+        message={courseError}
+        onRetry={() => setCatalogReload((value) => value + 1)}
+      />
+    );
+  }
   if (!currentCourse) {
     return (
       <div className="text-center py-16 space-y-4">
@@ -255,12 +592,34 @@ export const CoursesPage: React.FC = () => {
     );
   }
 
+  const subjectCatalogueState = subjectsLoading ? (
+    <CatalogState
+      title="Loading subjects"
+      message="Please wait while this course curriculum loads."
+      loading
+    />
+  ) : subjectsError ? (
+    <CatalogState
+      title="Subjects unavailable"
+      message={subjectsError}
+      onRetry={() => setCatalogReload((value) => value + 1)}
+    />
+  ) : subjects.length === 0 ? (
+    <CatalogState
+      title="No subjects available"
+      message="There are no core subjects in this course catalogue yet."
+    />
+  ) : null;
+
   // =========================================================================
   // 3. SYLLABUS SECTION: DIRECT OFFICIAL PDF VIEW (Syllabus -> Semester -> Official PDF)
   // =========================================================================
   if (activeCategory === 'syllabus' && semesterNum) {
     const semNumber = Number(semesterNum);
     const sem = currentCourse.semesters.find(s => s.number === semNumber);
+    const isProvisionalSemester =
+      Boolean(sem?.description.toLowerCase().includes('provisional')) ||
+      subjects.some(subject => subject.semester === semNumber && subject.isProvisional);
     const pdfPath = getSyllabusPdfPath(semNumber);
 
     return (
@@ -302,15 +661,21 @@ export const CoursesPage: React.FC = () => {
                     <span className="px-2 py-0.5 rounded-md text-[10px] sm:text-[10.5px] font-mono font-bold bg-[#E6A02D]/15 text-[#E6A02D]">
                       MCA • Semester {semesterNum}
                     </span>
-                    <span className="px-2 py-0.5 rounded text-[10px] sm:text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/40 dark:border-emerald-800/40">
-                      Verified
+                    <span className={`px-2 py-0.5 rounded text-[10px] sm:text-[10.5px] font-semibold border ${
+                      isProvisionalSemester
+                        ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border-amber-200/40 dark:border-amber-800/40'
+                        : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-200/40 dark:border-emerald-800/40'
+                    }`}>
+                      {isProvisionalSemester ? 'Provisional' : 'Verified'}
                     </span>
                   </div>
                   <h1 className="text-lg sm:text-2xl font-bold text-[#25252B] dark:text-white font-['Poppins'] leading-tight">
-                    Semester {semesterNum} Official Syllabus
+                    Semester {semesterNum} {isProvisionalSemester ? 'Syllabus (Provisional)' : 'Official Syllabus'}
                   </h1>
                   <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400">
-                    Official RGPV MCA Curriculum
+                    {isProvisionalSemester
+                      ? 'Provisional RGPV MCA curriculum; subject to official confirmation'
+                      : 'Official RGPV MCA Curriculum'}
                   </p>
                 </div>
               </div>
@@ -409,13 +774,19 @@ export const CoursesPage: React.FC = () => {
           </p>
         </div>
 
+        {subjectCatalogueState}
+        {resourceCatalogueState}
+
         {/* SYLLABUS LANDING PAGE: Four Simple Semester Cards */}
         {activeCategory === 'syllabus' ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {currentCourse.semesters.map(sem => {
-              const semSubjects = SUBJECTS.filter(
+              const semSubjects = subjects.filter(
                 s => s.semester === sem.number
               );
+              const isProvisionalSemester =
+                semSubjects.some(subject => subject.isProvisional) ||
+                sem.description.toLowerCase().includes('provisional');
 
               return (
                 <div
@@ -436,6 +807,11 @@ export const CoursesPage: React.FC = () => {
                           <h3 className="font-bold text-sm sm:text-lg text-[#25252B] dark:text-white group-hover:text-[#E6A02D] transition-colors font-['Poppins'] truncate">
                             Semester {sem.number}
                           </h3>
+                          {isProvisionalSemester && (
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
+                              Provisional
+                            </span>
+                          )}
                           <span className="sm:hidden text-[10px] text-neutral-400 block truncate">
                             {semSubjects.length} Prescribed Subjects
                           </span>
@@ -486,15 +862,17 @@ export const CoursesPage: React.FC = () => {
           /* Notes & Question Papers Semester Selection Grid */
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-5">
             {currentCourse.semesters.map(sem => {
-              const semSubjects = SUBJECTS.filter(
+              const semSubjects = subjects.filter(
                 s => s.semester === sem.number
               );
-              const semNotesCount = MOCK_RESOURCES.filter(
-                r => r.semesterId === sem.number && r.type === 'notes'
-              ).length;
-              const semPyqCount = MOCK_RESOURCES.filter(
-                r => r.semesterId === sem.number && r.type === 'pyq'
-              ).length;
+              const isProvisionalSemester =
+                semSubjects.some(subject => subject.isProvisional) ||
+                sem.description.toLowerCase().includes('provisional');
+              const semesterResources = visibleCatalogResources.filter(
+                resource => resource.semesterId === sem.number,
+              );
+              const semNotesCount = semesterResources.filter(resource => resource.type === 'notes').length;
+              const semPyqCount = semesterResources.filter(resource => resource.type === 'pyq').length;
 
               return (
                 <div
@@ -515,6 +893,11 @@ export const CoursesPage: React.FC = () => {
                           <h3 className="font-bold text-sm sm:text-base text-[#25252B] dark:text-white group-hover:text-[#E6A02D] transition-colors truncate">
                             {sem.title}
                           </h3>
+                          {isProvisionalSemester && (
+                            <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold">
+                              Provisional
+                            </span>
+                          )}
                           <span className="sm:hidden text-[10px] text-neutral-400 block truncate">
                             {semSubjects.length} Subjects
                           </span>
@@ -551,9 +934,9 @@ export const CoursesPage: React.FC = () => {
                   <div className="mt-3 sm:mt-6 pt-2.5 sm:pt-4 border-t border-neutral-100 dark:border-neutral-700/60 flex items-center justify-between text-[11px] sm:text-xs text-neutral-500">
                     <span className="font-medium text-[10px] sm:text-[11px]">
                       {activeCategory === 'notes' &&
-                        `${semNotesCount} ${semNotesCount === 1 ? 'Note' : 'Notes'}`}
+                        formatResourceCount(semNotesCount, 'Note', 'Notes')}
                       {activeCategory === 'pyq' &&
-                        `${semPyqCount} ${semPyqCount === 1 ? 'Paper' : 'Papers'}`}
+                        formatResourceCount(semPyqCount, 'Paper', 'Papers')}
                     </span>
                     <span className="text-[#E6A02D] font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform text-xs">
                       <span>
@@ -575,7 +958,9 @@ export const CoursesPage: React.FC = () => {
   // 5. NOTES & QUESTION PAPERS: SEMESTER LEVEL PAGE (e.g. /courses/mca/semester/1)
   // =========================================================================
   const currentSemester = currentCourse.semesters.find(s => s.number === Number(semesterNum));
-  const semesterSubjects = SUBJECTS.filter(s => s.semester === Number(semesterNum));
+  const semesterSubjects = subjects.filter(
+    s => s.semester === Number(semesterNum) && !s.isElective,
+  );
   const coreSubjects = semesterSubjects.filter(s => !s.isElective);
   const electiveSubjects = semesterSubjects.filter(s => s.isElective);
 
@@ -617,7 +1002,7 @@ export const CoursesPage: React.FC = () => {
             {renderCategorySwitcher()}
           </div>
 
-          {Number(semesterNum) === 4 && (
+          {coreSubjects.some(subject => subject.isProvisional) && (
             <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2.5">
               <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-amber-500" />
               <div className="space-y-0.5">
@@ -632,8 +1017,29 @@ export const CoursesPage: React.FC = () => {
           )}
         </div>
 
+        {resourceCatalogueState}
+
         {/* Compulsory Core Subjects */}
-        {coreSubjects.length > 0 && (
+        {subjectsLoading ? (
+          <CatalogState
+            title="Loading subjects"
+            message={`Please wait while Semester ${semesterNum} subjects load.`}
+            loading
+          />
+        ) : subjectsError ? (
+          <CatalogState
+            title="Subjects unavailable"
+            message={subjectsError}
+            onRetry={() => setCatalogReload((value) => value + 1)}
+          />
+        ) : coreSubjects.length === 0 ? (
+          <CatalogState
+            title="No subjects in this semester"
+            message={`No core subjects are currently listed for Semester ${semesterNum}.`}
+          />
+        ) : null}
+
+        {!subjectsLoading && !subjectsError && coreSubjects.length > 0 && (
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#25252B] dark:text-white font-['Poppins'] flex items-center gap-2">
@@ -645,12 +1051,11 @@ export const CoursesPage: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
               {coreSubjects.map(sub => {
-                const subNotesCount = MOCK_RESOURCES.filter(
-                  r => r.subjectId === sub.id && r.type === 'notes'
-                ).length;
-                const subPyqCount = MOCK_RESOURCES.filter(
-                  r => r.subjectId === sub.id && r.type === 'pyq'
-                ).length;
+                const subjectResources = visibleCatalogResources.filter(
+                  resource => resource.subjectId === sub.id,
+                );
+                const subNotesCount = subjectResources.filter(resource => resource.type === 'notes').length;
+                const subPyqCount = subjectResources.filter(resource => resource.type === 'pyq').length;
 
                 return (
                   <div
@@ -682,9 +1087,9 @@ export const CoursesPage: React.FC = () => {
                     <div className="mt-3 sm:mt-5 pt-2.5 sm:pt-4 border-t border-neutral-100 dark:border-neutral-700/60 flex items-center justify-between text-[11px] sm:text-xs text-neutral-500">
                       <span className="text-[10.5px] sm:text-[11px]">
                         {activeCategory === 'notes' &&
-                          (subNotesCount > 0 ? `${subNotesCount} Available` : 'No Notes Yet')}
+                          formatResourceAvailability(subNotesCount, 'No Notes Yet')}
                         {activeCategory === 'pyq' &&
-                          (subPyqCount > 0 ? `${subPyqCount} Available` : 'No PYQs Yet')}
+                          formatResourceAvailability(subPyqCount, 'No PYQs Yet')}
                       </span>
                       <span className="text-[#E6A02D] font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform text-xs">
                         <span>{activeCategory === 'notes' ? 'Notes' : 'Papers'}</span>
@@ -699,7 +1104,7 @@ export const CoursesPage: React.FC = () => {
         )}
 
         {/* Departmental Electives (Semesters 3 & 4) */}
-        {electiveGroups.length > 0 && (
+        {!subjectsLoading && !subjectsError && electiveGroups.length > 0 && (
           <div className="space-y-4 sm:space-y-6 pt-2 sm:pt-4">
             <div>
               <h2 className="text-base sm:text-lg font-bold text-[#25252B] dark:text-white font-['Poppins'] flex items-center gap-2">
@@ -725,12 +1130,11 @@ export const CoursesPage: React.FC = () => {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5">
                     {groupSubjects.map(sub => {
-                      const subNotesCount = MOCK_RESOURCES.filter(
-                        r => r.subjectId === sub.id && r.type === 'notes'
-                      ).length;
-                      const subPyqCount = MOCK_RESOURCES.filter(
-                        r => r.subjectId === sub.id && r.type === 'pyq'
-                      ).length;
+                      const subjectResources = visibleCatalogResources.filter(
+                        resource => resource.subjectId === sub.id,
+                      );
+                      const subNotesCount = subjectResources.filter(resource => resource.type === 'notes').length;
+                      const subPyqCount = subjectResources.filter(resource => resource.type === 'pyq').length;
 
                       return (
                         <div
@@ -762,9 +1166,9 @@ export const CoursesPage: React.FC = () => {
                           <div className="mt-3 sm:mt-5 pt-2.5 sm:pt-4 border-t border-neutral-100 dark:border-neutral-700/60 flex items-center justify-between text-[11px] sm:text-xs text-neutral-500">
                             <span className="text-[10.5px] sm:text-[11px]">
                               {activeCategory === 'notes' &&
-                                (subNotesCount > 0 ? `${subNotesCount} Available` : 'No Notes Yet')}
+                                formatResourceAvailability(subNotesCount, 'No Notes Yet')}
                               {activeCategory === 'pyq' &&
-                                (subPyqCount > 0 ? `${subPyqCount} Available` : 'No PYQs Yet')}
+                                formatResourceAvailability(subPyqCount, 'No PYQs Yet')}
                             </span>
                             <span className="text-purple-600 dark:text-purple-400 font-semibold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform text-xs">
                               <span>Explore</span>
@@ -787,7 +1191,18 @@ export const CoursesPage: React.FC = () => {
   // =========================================================================
   // 6. NOTES & QUESTION PAPERS: SUBJECT LEVEL PAGE
   // =========================================================================
-  const currentSubject = SUBJECTS.find(s => s.id === subjectId);
+  if (subjectLoading || currentSubject?.id !== subjectId) {
+    return <CatalogState title="Loading subject" message="Please wait while the subject loads." loading />;
+  }
+  if (subjectError) {
+    return (
+      <CatalogState
+        title="Subject unavailable"
+        message={subjectError}
+        onRetry={() => setCatalogReload((value) => value + 1)}
+      />
+    );
+  }
   if (!currentSubject) {
     return (
       <div className="text-center py-16 space-y-4">
@@ -805,12 +1220,8 @@ export const CoursesPage: React.FC = () => {
   }
 
   // Question Papers at Subject Level
-  const subjectPyqs = MOCK_RESOURCES.filter(
-    r => r.subjectId === currentSubject.id && r.type === 'pyq'
-  );
-  const subjectSolutions = MOCK_RESOURCES.filter(
-    r => r.subjectId === currentSubject.id && r.type === 'solution'
-  );
+  const subjectPyqs = visibleCatalogResources.filter(resource => resource.type === 'pyq');
+  const subjectSolutions = visibleCatalogResources.filter(resource => resource.type === 'solution');
 
   // If viewing Subject Level (Units list for Notes OR Question Papers directly)
   if (!unitNum) {
@@ -839,6 +1250,11 @@ export const CoursesPage: React.FC = () => {
                 {currentSubject.isElective && (
                   <span className="px-2.5 py-1 rounded bg-purple-100 text-purple-800 dark:bg-purple-950/60 dark:text-purple-300 font-bold text-xs">
                     {currentSubject.electiveGroup}
+                  </span>
+                )}
+                {currentSubject.isProvisional && (
+                  <span className="px-2.5 py-1 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 font-semibold text-xs">
+                    Provisional Curriculum
                   </span>
                 )}
                 <span className="px-2.5 py-1 rounded text-xs font-semibold bg-neutral-100 dark:bg-neutral-700/60 text-neutral-600 dark:text-neutral-300">
@@ -870,12 +1286,12 @@ export const CoursesPage: React.FC = () => {
               </p>
             </div>
 
-            {subjectPyqs.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {subjectPyqs.map(paper => (
-                  <ResourceCard key={paper.id} resource={paper} />
-                ))}
-              </div>
+            {resourceCatalogueState || (subjectPyqs.length > 0 ? (
+              <ResourceCardGrid
+                resources={subjectPyqs}
+                subjectName={currentSubject.name}
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+              />
             ) : (
               <div className="bg-white dark:bg-neutral-800 rounded-3xl p-10 text-center border border-neutral-100 dark:border-neutral-700/60 space-y-3 max-w-md mx-auto">
                 <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-[#E6A02D] flex items-center justify-center mx-auto">
@@ -888,20 +1304,20 @@ export const CoursesPage: React.FC = () => {
                   Official previous-year examination papers for {currentSubject.name} ({currentSubject.code}) will be added soon.
                 </p>
               </div>
-            )}
+            ))}
 
             {/* Related Solutions if available */}
-            {subjectSolutions.length > 0 && (
+            {!resourceCatalogueState && subjectSolutions.length > 0 && (
               <div className="space-y-4 pt-6 border-t border-neutral-100 dark:border-neutral-700/60">
                 <h3 className="text-base font-bold text-[#25252B] dark:text-white font-['Poppins'] flex items-center gap-2">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500" />
                   <span>Verified Solutions for {currentSubject.code}</span>
                 </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {subjectSolutions.map(sol => (
-                    <ResourceCard key={sol.id} resource={sol} />
-                  ))}
-                </div>
+                <ResourceCardGrid
+                  resources={subjectSolutions}
+                  subjectName={currentSubject.name}
+                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5"
+                />
               </div>
             )}
           </div>
@@ -920,15 +1336,14 @@ export const CoursesPage: React.FC = () => {
               </p>
             </div>
 
+            {resourceCatalogueState}
+
             {currentSubject.units.length > 0 ? (
               <div className="space-y-4">
                 {currentSubject.units.map(unit => {
-                  const unitNotes = MOCK_RESOURCES.filter(
-                    r =>
-                      r.subjectId === currentSubject.id &&
-                      r.unitId === unit.unitNumber &&
-                      r.type === 'notes'
-                  );
+                const unitNotesCount = visibleCatalogResources.filter(
+                  resource => resource.unitId === unit.unitNumber && resource.type === 'notes',
+                ).length;
 
                   return (
                     <div
@@ -987,9 +1402,11 @@ export const CoursesPage: React.FC = () => {
 
                       <div className="flex items-center justify-between md:justify-end gap-3 sm:gap-4 flex-shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-neutral-100 dark:border-neutral-700/60">
                         <span className="text-[11px] sm:text-xs font-medium text-neutral-400">
-                          {unitNotes.length > 0 ? (
+                          {resourceRequestStatus ? (
+                            resourceRequestStatus
+                          ) : unitNotesCount > 0 ? (
                             <span className="text-emerald-600 dark:text-emerald-400 font-semibold text-[11px] sm:text-xs">
-                              {unitNotes.length} {unitNotes.length === 1 ? 'Note' : 'Notes'}
+                              {unitNotesCount} {unitNotesCount === 1 ? 'Note' : 'Notes'}
                             </span>
                           ) : (
                             'No notes uploaded yet'
@@ -1029,18 +1446,8 @@ export const CoursesPage: React.FC = () => {
   // 7. NOTES SECTION: UNIT LEVEL PAGE (Specific Unit Study Notes)
   // =========================================================================
   const currentUnit = currentSubject.units.find(u => u.unitNumber === Number(unitNum));
-  const unitNotes = MOCK_RESOURCES.filter(
-    r =>
-      r.subjectId === currentSubject.id &&
-      r.unitId === Number(unitNum) &&
-      r.type === 'notes'
-  );
-  const otherUnitResources = MOCK_RESOURCES.filter(
-    r =>
-      r.subjectId === currentSubject.id &&
-      r.unitId === Number(unitNum) &&
-      r.type !== 'notes'
-  );
+  const unitNotes = visibleCatalogResources.filter(resource => resource.type === 'notes');
+  const otherUnitResources = visibleCatalogResources.filter(resource => resource.type !== 'notes');
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-12">
@@ -1105,16 +1512,16 @@ export const CoursesPage: React.FC = () => {
             <span>Study Notes for Unit {unitNum}</span>
           </h2>
           <span className="text-xs text-neutral-400">
-            {unitNotes.length} {unitNotes.length === 1 ? 'Note' : 'Notes'}
+            {formatResourceCount(unitNotes.length, 'Note', 'Notes')}
           </span>
         </div>
 
-        {unitNotes.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {unitNotes.map(res => (
-              <ResourceCard key={res.id} resource={res} />
-            ))}
-          </div>
+        {resourceCatalogueState || (unitNotes.length > 0 ? (
+          <ResourceCardGrid
+            resources={unitNotes}
+            subjectName={currentSubject.name}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+          />
         ) : (
           <div className="bg-white dark:bg-neutral-800 rounded-3xl p-10 text-center border border-neutral-100 dark:border-neutral-700/60 space-y-3 max-w-md mx-auto">
             <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-[#E6A02D] flex items-center justify-center mx-auto">
@@ -1137,20 +1544,20 @@ export const CoursesPage: React.FC = () => {
               Back to Subject Overview
             </button>
           </div>
-        )}
+        ))}
       </div>
 
       {/* Other learning resources (Videos / Solutions) for this unit */}
-      {otherUnitResources.length > 0 && (
+      {!resourceCatalogueState && otherUnitResources.length > 0 && (
         <div className="space-y-4 pt-6 border-t border-neutral-100 dark:border-neutral-700/60">
           <h2 className="text-lg font-bold text-[#25252B] dark:text-white font-['Poppins']">
             Additional Unit {unitNum} Video Lessons & Solutions
           </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {otherUnitResources.map(res => (
-              <ResourceCard key={res.id} resource={res} />
-            ))}
-          </div>
+          <ResourceCardGrid
+            resources={otherUnitResources}
+            subjectName={currentSubject.name}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"
+          />
         </div>
       )}
     </div>

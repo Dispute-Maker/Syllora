@@ -1,18 +1,59 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
-import { Edit3, Check, KeyRound, LogOut, GraduationCap, Building2, Hash, Mail } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { Edit3, Check, KeyRound, LogOut, Building2, Mail } from 'lucide-react';
 
 export const ProfilePage: React.FC = () => {
-  const { user, isAuthenticated, updateProfile, logout } = useAuth();
+  const {
+    user,
+    isAuthenticated,
+    isLoading,
+    profileLoadError,
+    updateProfile,
+    logout,
+  } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const authNotice = (location.state as { authNotice?: unknown } | null)?.authNotice;
 
   const [isEditing, setIsEditing] = useState(false);
   const [name, setName] = useState(user?.name || '');
   const [collegeName, setCollegeName] = useState(user?.collegeName || '');
-  const [semester, setSemester] = useState(user?.semester || 1);
-  const [successMessage, setSuccessMessage] = useState('');
+  const [successMessage, setSuccessMessage] = useState(
+    typeof authNotice === 'string' ? authNotice : ''
+  );
+  const [errorMessage, setErrorMessage] = useState('');
   const [passwordNotice, setPasswordNotice] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (user) {
+      setName(user.name);
+      setCollegeName(user.collegeName ?? '');
+    }
+  }, [user]);
+
+  if (isLoading) {
+    return (
+      <div className="max-w-md mx-auto text-center py-20 text-xs text-neutral-500">
+        Checking your account session…
+      </div>
+    );
+  }
+
+  if (profileLoadError) {
+    return (
+      <div className="max-w-md mx-auto text-center py-20 space-y-4">
+        <p role="alert" className="text-xs text-rose-700">{profileLoadError}</p>
+        <button
+          onClick={() => window.location.reload()}
+          className="px-5 py-2.5 bg-[#E6A02D] text-white font-semibold rounded-xl text-xs cursor-pointer"
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
 
   if (!isAuthenticated || !user) {
     return (
@@ -29,11 +70,32 @@ export const ProfilePage: React.FC = () => {
     );
   }
 
-  const handleSave = () => {
-    updateProfile({ name, collegeName, semester });
-    setIsEditing(false);
-    setSuccessMessage('Profile details updated successfully!');
-    setTimeout(() => setSuccessMessage(''), 3000);
+  const handleSave = async () => {
+    setErrorMessage('');
+    setIsSaving(true);
+    try {
+      await updateProfile({
+        name,
+        ...(collegeName.trim() ? { collegeName } : {}),
+      });
+      setIsEditing(false);
+      setSuccessMessage('Profile details updated successfully!');
+      setTimeout(() => setSuccessMessage(''), 3000);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to update your profile. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    setErrorMessage('');
+    try {
+      await logout();
+      navigate('/login');
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to sign out. Please try again.');
+    }
   };
 
   return (
@@ -43,13 +105,18 @@ export const ProfilePage: React.FC = () => {
           Student Profile
         </h1>
         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-          Review your enrolled university details and profile credentials.
+          Review your personal details and account information.
         </p>
       </div>
 
       {successMessage && (
         <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
           {successMessage}
+        </div>
+      )}
+      {errorMessage && (
+        <div role="alert" className="p-3.5 rounded-2xl bg-rose-50 text-rose-800 text-xs font-semibold">
+          {errorMessage}
         </div>
       )}
 
@@ -77,11 +144,12 @@ export const ProfilePage: React.FC = () => {
           <div className="sm:ml-auto">
             {isEditing ? (
               <button
-                onClick={handleSave}
-                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                onClick={() => void handleSave()}
+                disabled={isSaving}
+                className="w-full sm:w-auto px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-70 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm cursor-pointer disabled:cursor-not-allowed"
               >
                 <Check className="w-3.5 h-3.5" />
-                <span>Save Changes</span>
+                <span>{isSaving ? 'Saving…' : 'Save Changes'}</span>
               </button>
             ) : (
               <button
@@ -102,6 +170,8 @@ export const ProfilePage: React.FC = () => {
             {isEditing ? (
               <input
                 type="text"
+                required
+                maxLength={120}
                 value={name}
                 onChange={e => setName(e.target.value)}
                 className="w-full text-xs p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[#25252B] dark:text-white"
@@ -111,45 +181,12 @@ export const ProfilePage: React.FC = () => {
             )}
           </div>
 
-          <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800">
-            <span className="text-[11px] font-semibold text-neutral-400 block mb-1">Student ID / Enrollment</span>
-            <div className="flex items-center gap-1 text-xs font-mono font-bold text-[#25252B] dark:text-white">
-              <Hash className="w-3.5 h-3.5 text-neutral-400" />
-              <span>{user.studentId}</span>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800">
-            <span className="text-[11px] font-semibold text-neutral-400 block mb-1">Enrolled Programme</span>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#25252B] dark:text-white">
-              <GraduationCap className="w-4 h-4 text-[#E6A02D]" />
-              <span>{user.course}</span>
-            </div>
-          </div>
-
-          <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800">
-            <span className="text-[11px] font-semibold text-neutral-400 block mb-1">Current Semester</span>
-            {isEditing ? (
-              <select
-                value={semester}
-                onChange={e => setSemester(Number(e.target.value))}
-                className="w-full text-xs p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[#25252B] dark:text-white"
-              >
-                <option value={1}>Semester 1</option>
-                <option value={2}>Semester 2</option>
-                <option value={3}>Semester 3</option>
-                <option value={4}>Semester 4</option>
-              </select>
-            ) : (
-              <p className="text-xs font-bold text-[#25252B] dark:text-white">Semester {user.semester}</p>
-            )}
-          </div>
-
           <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-900 border border-neutral-100 dark:border-neutral-800 sm:col-span-2">
             <span className="text-[11px] font-semibold text-neutral-400 block mb-1">College / Institution</span>
             {isEditing ? (
               <input
                 type="text"
+                maxLength={200}
                 value={collegeName}
                 onChange={e => setCollegeName(e.target.value)}
                 className="w-full text-xs p-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-[#25252B] dark:text-white"
@@ -157,7 +194,7 @@ export const ProfilePage: React.FC = () => {
             ) : (
               <div className="flex items-center gap-1.5 text-xs font-semibold text-[#25252B] dark:text-white">
                 <Building2 className="w-3.5 h-3.5 text-neutral-400" />
-                <span>{user.collegeName}</span>
+                <span>{user.collegeName || 'Not provided'}</span>
               </div>
             )}
           </div>
@@ -183,10 +220,7 @@ export const ProfilePage: React.FC = () => {
           </button>
 
           <button
-            onClick={() => {
-              logout();
-              navigate('/login');
-            }}
+            onClick={() => void handleLogout()}
             className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1.5 cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />

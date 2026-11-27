@@ -67,7 +67,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ onToggleSidebar, isSidebar
                 {user.name}
               </span>
               <span className="text-[10px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
-                <ShieldCheck className="w-3 h-3" /> Student
+                <ShieldCheck className="w-3 h-3" /> {user.role === 'admin' ? 'Admin' : 'Student'}
               </span>
             </div>
           </div>

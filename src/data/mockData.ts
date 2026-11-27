@@ -1,5 +1,8 @@
 import { Course, Subject, Resource } from '../types';
 
+const publicAsset = (filename: string): string =>
+  `${import.meta.env.BASE_URL}assets/aistudio/${filename}`;
+
 export const COURSES: Course[] = [
   {
     id: 'mca',
@@ -14,28 +17,28 @@ export const COURSES: Course[] = [
         title: 'Semester I',
         description: 'Programming in C with Data Structure, Statistical Mathematics, Operating System & Architecture, Information Technology, and Communication Skills',
         totalCredits: 24,
-        syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf'
+        syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf')
       },
       {
         number: 2,
         title: 'Semester II',
         description: 'DBMS, Computer Networks, Software Engineering & UML, Algorithm Design, and Java & OOPS',
         totalCredits: 24,
-        syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf'
+        syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf')
       },
       {
         number: 3,
         title: 'Semester III',
         description: 'Python, Distributed System, Internet of Things (IoT), Artificial Intelligence, and Data Mining',
         totalCredits: 24,
-        syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf'
+        syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf')
       },
       {
         number: 4,
         title: 'Semester IV',
         description: 'Provisional Curriculum: Advanced Python, Advanced Distributed Systems, Advanced IoT, Advanced Artificial Intelligence, and Advanced Data Mining (Subject to confirmation)',
         totalCredits: 20,
-        syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf'
+        syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf')
       },
     ]
   },
@@ -97,7 +100,7 @@ export const SUBJECTS: Subject[] = [
     semester: 1,
     isElective: false,
     description: 'Fundamentals of C programming, pointers, linear data structures, stacks, queues, lists, trees, graphs, heaps, and asymptotic algorithm complexity analysis.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf',
+    syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf'),
     books: [
       'Kerninghan & Ritchie, "The C programming language", PHI',
       'Schildt, "C: The Complete reference", 4th ed TMH',
@@ -172,7 +175,7 @@ export const SUBJECTS: Subject[] = [
     semester: 1,
     isElective: false,
     description: 'Matrices and eigenvalue problems, calculus, testing of hypothesis, probability distributions, and discrete mathematics.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf',
+    syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf'),
     books: [
       'B.S. Grewal, "Higher Engineering Mathematics", Khanna Publishers, 43rd Edition, 2015',
       'James Stewart, "Calculus", 7th edition',
@@ -247,7 +250,7 @@ export const SUBJECTS: Subject[] = [
     semester: 1,
     isElective: false,
     description: 'Register transfer language, computer organization, 8086 architecture, process scheduling, memory management, IPC, deadlocks, and file systems.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf',
+    syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf'),
     books: [
       'Milenkovic, M., "Operating Systems - Concepts and Design", McGraw Hill, 1992',
       'Galvin P., J.L. Abraham Silberschatz, "Operating System Concepts", John Wiley & Sons, 1989',
@@ -322,7 +325,7 @@ export const SUBJECTS: Subject[] = [
     semester: 1,
     isElective: false,
     description: 'Modern communication systems (5G, GIS), information security, artificial intelligence branches, IoT, virtual reality, and cloud computing architectures.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf',
+    syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf'),
     books: [
       'Alex Leon & M. Leon, "Fundamental of Information Technology", Vikas Publications',
       'C.P. Pfleeger, D.N. Shah, "Security in Computing", 3rd Ed, Prentice Hall, 2002',
@@ -395,7 +398,7 @@ export const SUBJECTS: Subject[] = [
     semester: 1,
     isElective: false,
     description: 'Listening and speaking techniques, technical reading and writing, interpersonal communication, group dynamics, leadership, and professional interview preparation.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-1_a0cc93e3.pdf',
+    syllabusPdfUrl: publicAsset('Sem-1_a0cc93e3.pdf'),
     books: [
       'Sanghi, Seema, "Improve your communication skills", 2nd edition',
       'Burnard, Philip, "Interpersonal skills Training: A source book of activities", 2005',
@@ -469,7 +472,7 @@ export const SUBJECTS: Subject[] = [
     semester: 2,
     isElective: false,
     description: 'Relational data modeling, ER diagrams, relational algebra, SQL/PL-SQL, functional dependencies, 1NF to 5NF normalization, ACID transactions, and indexing.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf',
+    syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf'),
     books: [
       'A. Silberschatz, H.F Korth, Sudersan, "Database System Concepts", MGH',
       'C.J Date, "An introduction to Database Systems", 6th ed',
@@ -547,7 +550,7 @@ export const SUBJECTS: Subject[] = [
     semester: 2,
     isElective: false,
     description: 'ISO-OSI model, physical media, data link protocols, sliding window, LAN standards (802.3, 802.5), routing algorithms, TCP/UDP, and wireless broadband.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf',
+    syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf'),
     books: [
       'A.S. Tanenbaum, "Computer Network", 4th addition, PHI',
       'Forouzan, "Data Communication and Networking", 3ed, TMH',
@@ -621,7 +624,7 @@ export const SUBJECTS: Subject[] = [
     semester: 2,
     isElective: false,
     description: 'Software lifecycle models, requirements engineering, SRS, architectural design, software metrics, testing strategies, and UML diagrams.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf',
+    syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf'),
     books: [
       'Roger S. Pressman, "Software Engineering: A Practitioner\'s Approach", 8th Edition, 2015',
       'I. Sommerville, "Software Engineering", 6th Edition, Addison Wesley, 2004',
@@ -690,7 +693,7 @@ export const SUBJECTS: Subject[] = [
     semester: 2,
     isElective: false,
     description: 'Abstract data types, balanced trees, graph algorithms, divide-and-conquer, dynamic programming, backtracking, NP-completeness, and amortized analysis.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf',
+    syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf'),
     books: [
       'Ullman, "Analysis and Design of Algorithm", TMH',
       'Goodman, "Introduction to the Design & Analysis of Algorithms", TMH, 2002',
@@ -763,7 +766,7 @@ export const SUBJECTS: Subject[] = [
     semester: 2,
     isElective: false,
     description: 'Java OOP foundations, multithreading, exception handling, JDBC connectivity, Collections, AWT/Swings, Servlets, JSP, and Struts framework.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-2_7721c943.pdf',
+    syllabusPdfUrl: publicAsset('Sem-2_7721c943.pdf'),
     books: [
       'Naughton & Schildt, "The Complete Reference Java 2", Tata McGraw Hill',
       'Deitel, "Java- How to Program", Pearson Education',
@@ -841,7 +844,7 @@ export const SUBJECTS: Subject[] = [
     semester: 3,
     isElective: false,
     description: 'Python fundamentals, control flow, functions, lists, tuples, dictionaries, object-oriented programming, classes, file I/O, and modules.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf',
+    syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf'),
     books: [
       'Reema Thareja, "Python Programming using Problem Solving Approach", Oxford University Press, 2017',
       'Allen B. Downey, "Think Python: How to Think Like a Computer Scientist", 2nd Ed, O\'Reilly',
@@ -910,7 +913,7 @@ export const SUBJECTS: Subject[] = [
     semester: 3,
     isElective: false,
     description: 'Distributed systems architectures, RPC, clock synchronization, election algorithms, fault tolerance, replication, CORBA, and distributed shared memory.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf',
+    syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf'),
     books: [
       'Andrew S. Tanenbaum, Maarten Van Steen, "Distributed Systems Principles and Paradigms", Pearson',
       'George Coulouris, "Distributed Systems: Design and Concepts", Pearson Education',
@@ -976,7 +979,7 @@ export const SUBJECTS: Subject[] = [
     semester: 3,
     isElective: false,
     description: 'IoT conceptual framework, M2M, web connectivity protocols (REST, WebSockets), sensor technology, RFID, Raspberry Pi, Arduino, and smart city implementations.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf',
+    syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf'),
     books: [
       'Rajkamal, "Internet of Things", Tata McGraw Hill',
       'Vijay Madisetti and Arshdeep Bahga, "Internet of Things (A Hands-on-Approach)", Universal Press',
@@ -1042,7 +1045,7 @@ export const SUBJECTS: Subject[] = [
     semester: 3,
     isElective: false,
     description: 'AI problems, LISP programming, heuristic search (A*, AO*), knowledge representation, predicate calculus, NLP, Minimax game playing, and expert systems.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf',
+    syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf'),
     books: [
       'Elaine Rich and Kevin Knight, "Artificial Intelligence", Tata McGraw Hill',
       'Dan W. Patterson, "Introduction to Artificial Intelligence and Expert Systems", Prentice India',
@@ -1112,7 +1115,7 @@ export const SUBJECTS: Subject[] = [
     semester: 3,
     isElective: false,
     description: 'Data warehousing, OLAP multidimensional data cubes, data preprocessing, Apriori association rule mining, classification, and cluster analysis.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-3_8353c851.pdf',
+    syllabusPdfUrl: publicAsset('Sem-3_8353c851.pdf'),
     books: [
       'J. Han and M. Kamber, "Data Mining: Concepts and Techniques", Morgan Kaufmann',
       'Berson, "Data warehousing, Data Mining & OLAP", TMH',
@@ -1188,7 +1191,7 @@ export const SUBJECTS: Subject[] = [
     isElective: false,
     isProvisional: true,
     description: 'Provisional advanced learning track based on Python. Official university syllabus units and resources will be updated once confirmed by the university.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf',
+    syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf'),
     books: ['Mark Lutz, "Programming Python", O\'Reilly'],
     units: []
   },
@@ -1200,7 +1203,7 @@ export const SUBJECTS: Subject[] = [
     isElective: false,
     isProvisional: true,
     description: 'Provisional advanced learning track based on Distributed Systems. Official university syllabus units and resources will be updated once confirmed by the university.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf',
+    syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf'),
     books: ['Andrew S. Tanenbaum, "Distributed Systems: Principles and Paradigms", Pearson'],
     units: []
   },
@@ -1212,7 +1215,7 @@ export const SUBJECTS: Subject[] = [
     isElective: false,
     isProvisional: true,
     description: 'Provisional advanced learning track based on Internet of Things. Official university syllabus units and resources will be updated once confirmed by the university.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf',
+    syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf'),
     books: ['Arshdeep Bahga and Vijay Madisetti, "Internet of Things: A Hands-On Approach"'],
     units: []
   },
@@ -1224,7 +1227,7 @@ export const SUBJECTS: Subject[] = [
     isElective: false,
     isProvisional: true,
     description: 'Provisional advanced learning track based on Artificial Intelligence. Official university syllabus units and resources will be updated once confirmed by the university.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf',
+    syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf'),
     books: ['Stuart Russell and Peter Norvig, "Artificial Intelligence: A Modern Approach", Pearson'],
     units: []
   },
@@ -1236,7 +1239,7 @@ export const SUBJECTS: Subject[] = [
     isElective: false,
     isProvisional: true,
     description: 'Provisional advanced learning track based on Data Mining. Official university syllabus units and resources will be updated once confirmed by the university.',
-    syllabusPdfUrl: '/Syllora/assets/aistudio/Sem-4_05732143.pdf',
+    syllabusPdfUrl: publicAsset('Sem-4_05732143.pdf'),
     books: ['Jiawei Han, Micheline Kamber, Jian Pei, "Data Mining: Concepts and Techniques", Morgan Kaufmann'],
     units: []
   }

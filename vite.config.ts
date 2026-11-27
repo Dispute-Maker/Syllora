@@ -4,8 +4,10 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const base = process.env.VITE_BASE_PATH?.trim() || '/';
+
   return {
-    base: '/Syllora/',
+    base,
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
@@ -14,6 +16,13 @@ export default defineConfig(() => {
       dedupe: ['react', 'react-dom', 'react-router-dom'],
     },
     server: {
+      port: 3000,
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:3001',
+          changeOrigin: true,
+        },
+      },
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

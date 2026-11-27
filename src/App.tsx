@@ -11,6 +11,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { SettingsPage } from './pages/SettingsPage';
 import { HelpCenterPage } from './pages/HelpCenterPage';
 import { YouTubeLearningPage } from './pages/YouTubeLearningPage';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
 
 export default function App() {
   return (
@@ -49,6 +50,7 @@ export default function App() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/admin" element={<AdminDashboardPage />} />
 
         {/* Student Help Centre */}
         <Route path="/help" element={<HelpCenterPage />} />

@@ -1,21 +1,107 @@
 import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ExternalLink, ShieldCheck } from 'lucide-react';
-import { MOCK_RESOURCES, SUBJECTS, COURSES } from '../data/mockData';
+import type { Course, Resource, Subject } from '../types';
 import { Breadcrumbs } from '../components/common/Breadcrumbs';
 import { PdfPreviewer } from '../components/previews/PdfPreviewer';
+import {
+  ApiRequestError,
+  getCourse,
+  getRelatedResources,
+  getResource,
+  getSubject,
+} from '../utils/catalogApi';
 
 export const ResourceDetailPage: React.FC = () => {
   const { resourceId } = useParams<{ resourceId: string }>();
   const navigate = useNavigate();
+  const [resource, setResource] = React.useState<Resource | null>(null);
+  const [course, setCourse] = React.useState<Course | null>(null);
+  const [subject, setSubject] = React.useState<Subject | null>(null);
+  const [relatedResources, setRelatedResources] = React.useState<Resource[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<unknown>(null);
+  const [relatedLoading, setRelatedLoading] = React.useState(false);
+  const [relatedError, setRelatedError] = React.useState<string | null>(null);
 
-  const resource = MOCK_RESOURCES.find(r => r.id === resourceId);
+  React.useEffect(() => {
+    if (!resourceId) {
+      setError(new Error('A Resource identifier was not provided.'));
+      setLoading(false);
+      return;
+    }
 
-  if (!resource) {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setResource(null);
+    setCourse(null);
+    setSubject(null);
+    setRelatedResources([]);
+    setRelatedError(null);
+
+    void (async () => {
+      try {
+        const resourceData = await getResource(resourceId, controller.signal);
+        const [courseData, subjectData] = await Promise.all([
+          getCourse(resourceData.courseId, controller.signal),
+          getSubject(resourceData.subjectId, controller.signal),
+        ]);
+        if (controller.signal.aborted) return;
+
+        setResource(resourceData);
+        setCourse(courseData);
+        setSubject(subjectData);
+        setLoading(false);
+        setRelatedLoading(true);
+        void getRelatedResources(resourceId, controller.signal)
+          .then(setRelatedResources)
+          .catch((relatedRequestError: unknown) => {
+            if (!controller.signal.aborted) {
+              setRelatedError(
+                relatedRequestError instanceof Error
+                  ? relatedRequestError.message
+                  : 'Unable to load related Resources.',
+              );
+            }
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setRelatedLoading(false);
+          });
+      } catch (requestError: unknown) {
+        if (!controller.signal.aborted) {
+          setError(requestError);
+          setLoading(false);
+        }
+      }
+    })();
+
+    return () => controller.abort();
+  }, [resourceId]);
+
+  if (loading) {
     return (
       <div className="max-w-xl mx-auto text-center py-20 space-y-4">
-        <h2 className="text-2xl font-bold text-[#25252B] dark:text-white">Resource Not Found</h2>
-        <p className="text-xs text-neutral-500">The requested academic material could not be located.</p>
+        <div className="w-8 h-8 border-2 border-[#E6A02D] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">Loading resource…</p>
+      </div>
+    );
+  }
+
+  if (error || !resource) {
+    const notFound = error instanceof ApiRequestError && error.status === 404;
+    return (
+      <div className="max-w-xl mx-auto text-center py-20 space-y-4">
+        <h2 className="text-2xl font-bold text-[#25252B] dark:text-white">
+          {notFound ? 'Resource Not Found' : 'Unable to Load Resource'}
+        </h2>
+        <p className="text-xs text-neutral-500">
+          {notFound
+            ? 'The requested academic material could not be located.'
+            : error instanceof Error
+              ? error.message
+              : 'Please try again later.'}
+        </p>
         <button
           onClick={() => navigate('/explore')}
           className="px-4 py-2 bg-[#E6A02D] text-white text-xs font-semibold rounded-xl cursor-pointer"
@@ -26,17 +112,9 @@ export const ResourceDetailPage: React.FC = () => {
     );
   }
 
-  const subject = SUBJECTS.find(s => s.id === resource.subjectId);
-  const course = COURSES.find(c => c.id === resource.courseId);
-
-  // Cross linked question papers / solutions
-  const relatedResources = resource.relatedResourceIds
-    ? MOCK_RESOURCES.filter(r => resource.relatedResourceIds?.includes(r.id))
-    : [];
-
   const breadcrumbs = [
     { label: 'Courses', path: '/courses' },
-    { label: course?.code || 'MCA', path: `/courses/${resource.courseId}` },
+    { label: course?.code || resource.courseId, path: `/courses/${resource.courseId}` },
     { label: `Semester ${resource.semesterId}`, path: `/courses/${resource.courseId}/semester/${resource.semesterId}` },
     { label: subject?.code || 'Subject', path: `/courses/${resource.courseId}/semester/${resource.semesterId}/subject/${resource.subjectId}` },
     { label: resource.title }
@@ -111,11 +189,11 @@ export const ResourceDetailPage: React.FC = () => {
           </div>
         ) : (
           <PdfPreviewer
+            resourceId={resource.id}
+            hasPdfFile={resource.hasPdfFile === true}
             title={resource.title}
             fileSize={resource.fileSize}
-            pages={resource.pages}
             subjectName={subject?.name || 'Syllabus Course'}
-            unitNumber={resource.unitId}
           />
         )}
       </div>
@@ -155,7 +233,11 @@ export const ResourceDetailPage: React.FC = () => {
             {resource.type === 'pyq' ? 'Corresponding Solutions' : 'Linked Question Papers'}
           </h3>
 
-          {relatedResources.length > 0 ? (
+          {relatedLoading ? (
+            <p className="text-xs text-neutral-400">Loading related resources…</p>
+          ) : relatedError ? (
+            <p className="text-xs text-rose-500">{relatedError}</p>
+          ) : relatedResources.length > 0 ? (
             <div className="space-y-2">
               {relatedResources.map(rel => (
                 <div
